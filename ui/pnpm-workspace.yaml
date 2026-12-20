@@ -11,5 +11,13 @@ ignoredBuiltDependencies:
 # at runtime, it vendors its own copy of DOMPurify under
 # esm/vs/base/browser/dompurify/, which is what ends up in the AMD bundle we serve
 # from public/monaco. Re-check that vendored copy when bumping monaco-editor.
+#
+# The overrides below lift other transitive pins behind advisories, which Dependabot cannot
+# bump because none of these are direct dependencies. `minimatch@10` is raised to 11 for
+# typescript-estree; ESLint's own minimatch 3.x is not affected and must stay on 3.x.
 overrides:
-  dompurify: ^3.4.14
+  dompurify: ^3.5.0
+  cross-spawn: ^7.1.1
+  "minimatch@10": ^11.0.10
+  "semver@6": ^6.3.2
+  "semver@7": ^7.8.6
