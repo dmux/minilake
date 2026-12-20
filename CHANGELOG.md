@@ -8,7 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Per-feature design rationale and known limitations live in [FEATURES.md](FEATURES.md);
 this file records what changed between releases.
 
-## [Unreleased]
+## [1.9.5] — 2026-12-20
+
+Fixes vulnerable transitive UI dependencies.
 
 ### Security
 
