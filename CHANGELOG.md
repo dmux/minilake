@@ -8,6 +8,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Per-feature design rationale and known limitations live in [FEATURES.md](FEATURES.md);
 this file records what changed between releases.
 
+## [Unreleased]
+
+### Changed
+
+- **UI.** `next` and `eslint-config-next` 16.4.3 → 16.4.5 (security fixes) and `vite` 8.3.5 →
+  8.4.4 ([#104](https://github.com/dmux/minilake/issues/104)).
+- **Python lockfile.** `filelock` 4.3.0, `tornado` 6.6.1, `opentelemetry-api` 1.45.2 and
+  `soupsieve` 4.0 (only reached through the `notebook` extra)
+  ([#104](https://github.com/dmux/minilake/issues/104)).
+
 ## [1.9.3] — 2026-11-05
 
 Lets a job task install Python packages and call minilake back with the Databricks SDK.
