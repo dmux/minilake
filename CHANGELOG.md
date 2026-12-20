@@ -8,6 +8,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Per-feature design rationale and known limitations live in [FEATURES.md](FEATURES.md);
 this file records what changed between releases.
 
+## [Unreleased]
+
+### Security
+
+- **UI dependencies.** `pnpm audit` is clean again: `cross-spawn` 7.1.1+, `dompurify` 3.5.0+,
+  `minimatch` 11 for typescript-estree and `semver` 6.3.2 / 7.8.6, pinned through `pnpm`
+  overrides because Dependabot cannot bump transitive dependencies
+  ([#109](https://github.com/dmux/minilake/issues/109)).
+
 ## [1.9.4] — 2026-12-20
 
 Dependency updates: Next.js security fixes, Vite and the Python lockfile.
