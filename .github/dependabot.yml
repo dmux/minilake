@@ -1,0 +1,16 @@
+# Dependency updates are applied by hand through a normal issue and PR, so Dependabot
+# must not open its own. A limit of 0 turns off its update jobs and PRs for each
+# ecosystem; alerts stay visible in the repository's Security tab.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: "npm"
+    directory: "/ui"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
