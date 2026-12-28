@@ -105,10 +105,28 @@ def _params_to_argv(
     return argv
 
 
+# Real Databricks: task_key is required, 1-100 characters, `^[\w\-\_]+$`.
+# An empty key matters in practice: a bundle that nests `task_key` one level too
+# deep (inside `sql_task`) sends every task with key "", so they collapse into one.
+_TASK_KEY_RE = re.compile(r"^[\w\-]{1,100}$")
+
+
+def _task_key_error(task_key: str) -> Optional[str]:
+    if _TASK_KEY_RE.fullmatch(task_key):
+        return None
+    return (
+        f"Invalid task_key '{task_key}': it must be 1-100 characters long and contain "
+        "only alphanumeric characters, '-' and '_'."
+    )
+
+
 def _task_graph_error(tasks: List[Task]) -> Optional[str]:
     """Return a validation error for a task graph that cannot be scheduled."""
     task_keys = set()
     for task in tasks:
+        key_error = _task_key_error(task.task_key)
+        if key_error:
+            return key_error
         if task.task_key in task_keys:
             return f"Task key '{task.task_key}' is not unique."
         task_keys.add(task.task_key)
