@@ -8,6 +8,31 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Per-feature design rationale and known limitations live in [FEATURES.md](FEATURES.md);
 this file records what changed between releases.
 
+## [1.9.6] — 2026-12-28
+
+Fidelity fixes found while running an AI coding agent (Genie Code CLI) against minilake: bundles,
+the Databricks CLI and the SDK now see the same behaviour they would on Databricks.
+
+### Changed
+
+- **Statement Execution `JSON_ARRAY` values are strings.** Every non-null cell in `data_array`
+  is now a string (`"42"`, `"true"`), as on Databricks, with types in the manifest. This fixes
+  Go clients, including the Databricks CLI and `databricks experimental aitools tools query`.
+  Code that compared cells to numbers must convert them, as it would on Databricks. The MCP
+  `run_sql` tool still returns native numbers and booleans
+  ([#113](https://github.com/dmux/minilake/issues/113)).
+
+### Fixed
+
+- **Jobs reject empty or malformed `task_key`** (1-100 characters, alphanumerics, `-`, `_`). A
+  bundle with `task_key` nested inside the task type no longer deploys as a single task keyed
+  `""` ([#112](https://github.com/dmux/minilake/issues/112)).
+- **`workspace.upload()` works.** `/api/2.0/workspace/import` accepts `multipart/form-data` as
+  well as JSON ([#114](https://github.com/dmux/minilake/issues/114)).
+- **Failed runs name the failed task.** The run `state_message` reads `Task <key> failed with
+  message: <error>`, so `databricks bundle run` shows the cause instead of "One or more tasks
+  failed" ([#115](https://github.com/dmux/minilake/issues/115)).
+
 ## [1.9.5] — 2026-12-20
 
 Fixes vulnerable transitive UI dependencies.
