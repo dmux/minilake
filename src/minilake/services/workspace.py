@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from minilake.config import settings
 from minilake.errors import DatabricksError
@@ -132,8 +134,58 @@ def resolve_workspace_path(path: str) -> Path:
     return _resolve(path)
 
 
+_IMPORT_FORM_FIELDS = ("path", "format", "language", "overwrite")
+
+
+async def _parse_import_request(request: Request) -> tuple[ImportWorkspaceRequest, bytes]:
+    """Read a `/workspace/import` body in either encoding Databricks accepts.
+
+    - `application/json`: `content` is base64 (what `workspace.import_()` sends).
+    - `multipart/form-data`: `content` is a raw file part and the other parameters are
+      form fields (what the SDK's `workspace.upload()` helper sends; #114).
+    """
+    content_type = request.headers.get("content-type", "")
+    try:
+        if content_type.startswith("multipart/form-data"):
+            form = await request.form()
+            fields: Dict[str, Any] = {name: form[name] for name in _IMPORT_FORM_FIELDS if name in form}
+            if "overwrite" in fields:
+                fields["overwrite"] = str(fields["overwrite"]).lower() == "true"
+            req = ImportWorkspaceRequest(**fields)
+            part = form.get("content")
+            if part is None:
+                content_bytes = b""
+            elif isinstance(part, str):
+                content_bytes = part.encode("utf-8")
+            else:
+                content_bytes = await part.read()
+            return req, content_bytes
+
+        try:
+            body = await request.json()
+        except ValueError as e:
+            raise DatabricksError(
+                error_code="INVALID_PARAMETER_VALUE", message=f"Malformed JSON body: {e}", status_code=400
+            )
+        if not isinstance(body, dict):
+            raise DatabricksError(
+                error_code="INVALID_PARAMETER_VALUE",
+                message="Input should be a valid dictionary or object to extract fields from",
+                status_code=400,
+            )
+        req = ImportWorkspaceRequest(**body)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors())
+
+    try:
+        content_bytes = base64.b64decode(req.content, validate=True) if req.content else b""
+    except Exception as e:
+        raise DatabricksError(error_code="INVALID_REQUEST", message=f"Invalid base64 content: {e}", status_code=400)
+    return req, content_bytes
+
+
 @router.post("/workspace/import")
-async def import_object(req: ImportWorkspaceRequest) -> dict:
+async def import_object(request: Request) -> dict:
     """Import a notebook/file into the workspace (SOURCE format, PYTHON only).
 
     AUTO is accepted as an alias for SOURCE: the real API infers the format
@@ -143,6 +195,7 @@ async def import_object(req: ImportWorkspaceRequest) -> dict:
     creation outright. Since minilake only ever stores plain Python source
     either way, treating the two the same is exact, not just a shortcut.
     """
+    req, content_bytes = await _parse_import_request(request)
     fmt = req.format or ImportFormat.SOURCE
     if fmt not in (ImportFormat.SOURCE, ImportFormat.AUTO):
         raise DatabricksError(
@@ -175,10 +228,6 @@ async def import_object(req: ImportWorkspaceRequest) -> dict:
         )
 
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        content_bytes = base64.b64decode(req.content, validate=True) if req.content else b""
-    except Exception as e:
-        raise DatabricksError(error_code="INVALID_REQUEST", message=f"Invalid base64 content: {e}", status_code=400)
 
     metadata = _file_metadata(normalized, ObjectType.NOTEBOOK)
     metadata["language"] = Language.PYTHON.value
