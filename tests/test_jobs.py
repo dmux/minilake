@@ -178,6 +178,37 @@ def test_job_create_rejects_duplicate_task_keys(workspace_client: WorkspaceClien
 
 
 @pytest.mark.error
+@pytest.mark.parametrize("task_key", ["", " ", "has space", "bad!key", "a" * 101])
+def test_job_create_rejects_invalid_task_key(workspace_client: WorkspaceClient, task_key: str):
+    """Databricks rejects empty or malformed task keys; minilake must too (#112)."""
+    with pytest.raises(DatabricksError) as exc:
+        workspace_client.jobs.create(name="invalid-task-key", tasks=[Task(task_key=task_key)])
+
+    assert exc.value.error_code == "INVALID_PARAMETER_VALUE"
+    assert "invalid task_key" in str(exc.value).lower()
+
+
+@pytest.mark.crud
+@pytest.mark.parametrize("task_key", ["raw", "gold_top-5", "Task_1", "a" * 100])
+def test_job_create_accepts_valid_task_key(workspace_client: WorkspaceClient, task_key: str):
+    job = workspace_client.jobs.create(name="valid-task-key", tasks=[Task(task_key=task_key)])
+
+    assert [task.task_key for task in workspace_client.jobs.get(job_id=job.job_id).settings.tasks] == [task_key]
+
+
+@pytest.mark.error
+def test_job_reset_rejects_empty_task_key_without_changing_job(workspace_client: WorkspaceClient):
+    """The bundle failure mode from #112: every task arrives with task_key ""."""
+    job = workspace_client.jobs.create(name="valid-job", tasks=[Task(task_key="original")])
+
+    with pytest.raises(DatabricksError) as exc:
+        workspace_client.jobs.reset(job_id=job.job_id, new_settings=JobSettings(tasks=[Task(task_key="")]))
+
+    assert exc.value.error_code == "INVALID_PARAMETER_VALUE"
+    assert [task.task_key for task in workspace_client.jobs.get(job_id=job.job_id).settings.tasks] == ["original"]
+
+
+@pytest.mark.error
 def test_job_update_rejects_invalid_graph_without_changing_job(workspace_client: WorkspaceClient):
     job = workspace_client.jobs.create(name="valid-job", tasks=[Task(task_key="original")])
     invalid_settings = JobSettings(
