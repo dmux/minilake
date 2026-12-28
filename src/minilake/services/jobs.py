@@ -120,6 +120,45 @@ def _task_key_error(task_key: str) -> Optional[str]:
     )
 
 
+_RUN_FAILURE_MESSAGE_LIMIT = 1000
+
+
+def _run_failure_message(task_results: List[RunTaskInfo]) -> str:
+    """Run-level message for a failed run, naming the first failed task and its error.
+
+    Databricks puts the failing task and its error in the run state, so
+    `databricks bundle run` can print the cause. A fixed "One or more tasks failed"
+    sent users (and coding agents) digging through `tasks[].state` instead (#115).
+    `task_results` must be in completion order, so "first" means upstream-most.
+    """
+    failed = [
+        t for t in task_results if t.state and t.state.result_state in (RunResultState.FAILED, RunResultState.TIMEDOUT)
+    ]
+    if not failed:
+        return "One or more tasks failed"
+
+    first = failed[0]
+    detail = (first.state.state_message or "").strip()
+    if len(detail) > _RUN_FAILURE_MESSAGE_LIMIT:
+        detail = detail[:_RUN_FAILURE_MESSAGE_LIMIT].rstrip() + "..."
+    if first.state.result_state == RunResultState.TIMEDOUT:
+        message = f"Task {first.task_key} timed out"
+        message += f": {detail}" if detail else "."
+    elif detail:
+        message = f"Task {first.task_key} failed with message: {detail}"
+    else:
+        message = f"Task {first.task_key} failed."
+    if not message.endswith((".", "...")):
+        message += "."
+
+    others = len(failed) - 1
+    if others:
+        message += f" ({others} other task{'s' if others > 1 else ''} also failed.)"
+    if any(t.state and t.state.life_cycle_state == RunLifeCycleState.SKIPPED for t in task_results):
+        message += " This caused all downstream tasks to get skipped."
+    return message
+
+
 def _task_graph_error(tasks: List[Task]) -> Optional[str]:
     """Return a validation error for a task graph that cannot be scheduled."""
     task_keys = set()
@@ -732,6 +771,7 @@ async def _execute_run_tasks(run_id: int, argv: List[str]) -> None:
 
     pending = set(task_by_key.keys())
     unschedulable = False
+    completion_order: List[str] = []
     while pending:
         ready = [k for k in pending if all(d in results for d in deps_by_key[k])]
         if not ready:
@@ -749,6 +789,8 @@ async def _execute_run_tasks(run_id: int, argv: List[str]) -> None:
                 raise RuntimeError("A job task was cancelled unexpectedly") from outcome
             if isinstance(outcome, Exception):
                 raise outcome
+        # Waves finish in dependency order; within a wave keep the job's task order.
+        completion_order.extend(t.task_key for t in tasks if t.task_key in ready)
         pending -= set(ready)
 
     task_results = [results[t.task_key] for t in tasks]
@@ -769,7 +811,7 @@ async def _execute_run_tasks(run_id: int, argv: List[str]) -> None:
         run["state"] = {
             "life_cycle_state": "TERMINATED",
             "result_state": RunResultState.FAILED.value,
-            "state_message": "One or more tasks failed",
+            "state_message": _run_failure_message([results[k] for k in completion_order if k in results]),
         }
     else:
         run["state"] = {
