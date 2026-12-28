@@ -119,6 +119,35 @@ def _annotate_sql_error(message: str) -> str:
     return message
 
 
+_INTEGER_TYPES = frozenset(
+    {"TINYINT", "SMALLINT", "INTEGER", "INT", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT"}
+)
+_FLOAT_TYPES = frozenset({"FLOAT", "REAL", "DOUBLE"})
+
+
+def _decode_cell(value: Any, type_name: Optional[str]) -> Any:
+    """Turn a JSON_ARRAY cell back into a native value for the model.
+
+    The Statement Execution API renders every value as a string, like Databricks (#113).
+    A model reading `run_sql` output is better served by real numbers and booleans, so
+    decode the unambiguous scalar types from the manifest and leave everything else
+    (DECIMAL, DATE, TIMESTAMP, ...) as the string the API returned.
+    """
+    if value is None or not isinstance(value, str) or not type_name:
+        return value
+    kind = type_name.upper()
+    try:
+        if kind in _INTEGER_TYPES:
+            return int(value)
+        if kind in _FLOAT_TYPES:
+            return float(value)
+    except ValueError:
+        return value
+    if kind == "BOOLEAN":
+        return value == "true"
+    return value
+
+
 def _shape_result(body: dict[str, Any], limit: int) -> dict[str, Any]:
     """Flatten a statement response into something compact for a model.
 
@@ -126,8 +155,13 @@ def _shape_result(body: dict[str, Any], limit: int) -> dict[str, Any]:
     costs the model tokens for no benefit, so flatten to plain lists.
     """
     result = body.get("result") or {}
-    columns = [col.get("name") for col in (result.get("columns") or [])]
-    rows = result.get("data_array") or []
+    column_infos = result.get("columns") or []
+    columns = [col.get("name") for col in column_infos]
+    types = [col.get("type_name") for col in column_infos]
+    rows = [
+        [_decode_cell(cell, types[i] if i < len(types) else None) for i, cell in enumerate(row)]
+        for row in (result.get("data_array") or [])
+    ]
 
     truncated = len(rows) > limit
     shaped: dict[str, Any] = {

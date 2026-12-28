@@ -93,7 +93,7 @@ def test_catalog_delete_without_force_preserves_sql_created_table(catalog, works
             warehouse_id=warehouse.id,
             statement=f'SELECT id FROM "{catalog.name}"."default"."{table_name}"',
         )
-        assert result.result.data_array == [[42]]
+        assert result.result.data_array == [["42"]]
 
         workspace_client.catalogs.delete(name=catalog.name, force=True)
         with pytest.raises(DatabricksError):
@@ -137,7 +137,7 @@ def test_catalog_delete_rejects_replaced_attachment(catalog, workspace_client: W
             workspace_client.catalogs.delete(name=catalog.name)
 
         result = execute(f'SELECT id FROM "{catalog.name}"."default"."{table_name}"')
-        assert result.result.data_array == [[42]]
+        assert result.result.data_array == [["42"]]
     finally:
         try:
             execute(f'DETACH "{catalog.name}"')

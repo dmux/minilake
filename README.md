@@ -51,7 +51,7 @@ def sql(statement):
 
 sql("CREATE TABLE sales.store.orders (id BIGINT, customer VARCHAR)")
 sql("INSERT INTO sales.store.orders VALUES (1, 'Ana')")
-print(sql("SELECT * FROM sales.store.orders").result.data_array)  # [[1, 'Ana']]
+print(sql("SELECT * FROM sales.store.orders").result.data_array)  # [['1', 'Ana']]
 ```
 
 ## Documentation

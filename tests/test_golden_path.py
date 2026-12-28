@@ -95,9 +95,9 @@ def test_uc_sql_integration_create_and_query(
     print("[7/7] Verifying data...")
     rows = select_result.result.data_array
     assert len(rows) == 3, f"Expected 3 rows, got {len(rows)}"
-    assert rows[0] == [1, "Alice"], f"Row 0 mismatch: {rows[0]}"
-    assert rows[1] == [2, "Bob"], f"Row 1 mismatch: {rows[1]}"
-    assert rows[2] == [3, "Charlie"], f"Row 2 mismatch: {rows[2]}"
+    assert rows[0] == ["1", "Alice"], f"Row 0 mismatch: {rows[0]}"
+    assert rows[1] == ["2", "Bob"], f"Row 1 mismatch: {rows[1]}"
+    assert rows[2] == ["3", "Charlie"], f"Row 2 mismatch: {rows[2]}"
     print(f"✓ Data verified ({len(rows)} rows, all correct)")
 
     print("\n✅ GOLDEN PATH TEST PASSED — Core value proposition verified!")
@@ -142,7 +142,7 @@ def test_uc_sql_create_table_as_select(
         statement="SELECT COUNT(*) as cnt FROM test_cat.test_schema.people",
     )
     assert select_result.status.state.value == "SUCCEEDED"
-    assert select_result.result.data_array[0][0] == 3
+    assert select_result.result.data_array[0][0] == "3"
     print("✓ Table has 3 rows")
 
     # Verify via table metadata

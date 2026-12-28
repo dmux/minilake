@@ -112,7 +112,7 @@ def test_reset_without_full_keeps_files_on_disk(workspace_client: WorkspaceClien
         statement=f"SELECT value FROM {table_name}",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[777]]
+    assert result.result.data_array == [["777"]]
 
     print("✓ Plain reset left volume files and the shared SQL database intact")
 

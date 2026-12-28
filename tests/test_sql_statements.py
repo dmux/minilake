@@ -91,7 +91,8 @@ def test_backtick_identifier_translation(workspace_client: WorkspaceClient, stat
     response = workspace_client.statement_execution.execute_statement(warehouse_id=wh.id, statement=statement)
 
     assert response.status.state.value == "SUCCEEDED"
-    assert response.result.data_array == [[expected_value]]
+    # JSON_ARRAY renders every non-null value as a string, like Databricks (#113).
+    assert response.result.data_array == [[str(expected_value)]]
     assert response.manifest.schema.columns[0].name == expected_column
 
 
@@ -380,8 +381,8 @@ def test_execute_insert_and_select(warehouse_with_table, workspace_client):
     )
     assert select_result.status.state.value == "SUCCEEDED"
     assert len(select_result.result.data_array) == 2
-    assert select_result.result.data_array[0] == [1, "one"]
-    assert select_result.result.data_array[1] == [2, "two"]
+    assert select_result.result.data_array[0] == ["1", "one"]
+    assert select_result.result.data_array[1] == ["2", "two"]
 
     print("✓ INSERT and SELECT executed successfully")
 
@@ -436,7 +437,7 @@ def test_invalid_namespace_rejects_statement_without_fallback(
             warehouse_id=warehouse.id,
             statement=f"SELECT id FROM {table_name} ORDER BY id",
         )
-        assert result.result.data_array == [[10], [20]]
+        assert result.result.data_array == [["10"], ["20"]]
     finally:
         workspace_client.statement_execution.execute_statement(
             warehouse_id=warehouse.id,
@@ -472,7 +473,7 @@ def test_catalog_only_namespace_is_not_confused_with_same_named_schema(workspace
             statement=f"DELETE FROM {table_name}",
             catalog=catalog,
         )
-        assert result.result.data_array == [[1]]
+        assert result.result.data_array == [["1"]]
 
         intended_catalog = workspace_client.statement_execution.execute_statement(
             warehouse_id=warehouse.id,
@@ -483,7 +484,7 @@ def test_catalog_only_namespace_is_not_confused_with_same_named_schema(workspace
             statement=f"SELECT id FROM unity_catalog.{catalog}.{table_name}",
         )
         assert intended_catalog.result.data_array == []
-        assert same_named_schema.result.data_array == [[99]]
+        assert same_named_schema.result.data_array == [["99"]]
     finally:
         workspace_client.statement_execution.execute_statement(
             warehouse_id=warehouse.id,
@@ -536,7 +537,7 @@ def test_dml_where_after_ddl_like_comment_is_preserved(workspace_client, mutatio
         statement=f"SELECT id FROM {table} ORDER BY id",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == expected_rows
+    assert result.result.data_array == [[str(value) for value in row] for row in expected_rows]
 
 
 @pytest.mark.crud
@@ -562,7 +563,7 @@ def test_ctas_where_after_ddl_like_comment_is_preserved(workspace_client: Worksp
         statement=f"SELECT id FROM {target}",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[1]]
+    assert result.result.data_array == [["1"]]
 
 
 @pytest.mark.crud
@@ -584,7 +585,7 @@ def test_ctas_using_sample_clause_is_preserved(workspace_client: WorkspaceClient
         statement=f"SELECT count(*) FROM {target}",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[0]]
+    assert result.result.data_array == [["0"]]
 
 
 @pytest.mark.crud
@@ -616,7 +617,7 @@ def test_delete_comparison_preserves_continued_escape_string(workspace_client: W
         statement=f"SELECT id FROM {table} ORDER BY id",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[1]]
+    assert result.result.data_array == [["1"]]
 
 
 @pytest.mark.crud
@@ -644,7 +645,7 @@ def test_multistatement_delete_where_after_ddl_like_comment_is_preserved(workspa
         statement=f"SELECT id FROM {guard} ORDER BY id",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[2]]
+    assert result.result.data_array == [["2"]]
 
 
 @pytest.mark.crud
@@ -688,7 +689,7 @@ def test_execute_create_table_as_select(workspace_client: WorkspaceClient):
         statement="SELECT * FROM ctas_cat.ctas_schema.ctas_table",
     )
     assert len(select_result.result.data_array) == 1
-    assert select_result.result.data_array[0] == [1, "test"]
+    assert select_result.result.data_array[0] == ["1", "test"]
 
     print("✓ CREATE TABLE AS SELECT created real table with data")
 
@@ -764,7 +765,7 @@ def test_external_links_json_array_real_fetch(workspace_client: WorkspaceClient)
     resp = requests.get(link.external_link)
     assert resp.status_code == 200
     rows = json.loads(resp.text)
-    assert rows == [[1, "Alice"], [2, "Bob"]]
+    assert rows == [["1", "Alice"], ["2", "Bob"]]
 
     print(f"✓ EXTERNAL_LINKS JSON_ARRAY real fetch returned real data: {link.external_link}")
 
@@ -790,7 +791,7 @@ def test_statement_cache_overflow_preserves_newest_external_result(workspace_cli
             assert link.row_count == 1
             response = requests.get(link.external_link)
             assert response.status_code == 200
-            assert json.loads(response.text) == [[value]]
+            assert json.loads(response.text) == [[str(value)]]
 
 
 @pytest.mark.workflow
@@ -892,3 +893,43 @@ def test_get_statement_result_chunk_n(workspace_client: WorkspaceClient):
     assert chunk.external_links[0].external_link is not None
 
     print("✓ get_statement_result_chunk_n returns real chunk metadata")
+
+
+@pytest.mark.crud
+def test_json_array_renders_every_value_as_a_string(workspace_client):
+    """JSON_ARRAY cells are strings on Databricks; the column types live in the manifest.
+
+    Go clients (the Databricks CLI, `databricks experimental aitools tools query`)
+    decode `data_array` as `[][]string` and fail on native numbers or booleans (#113).
+    """
+    wh = workspace_client.warehouses.create(name="json_array_strings_wh")
+
+    result = workspace_client.statement_execution.execute_statement(
+        warehouse_id=wh.id,
+        statement=(
+            "SELECT 42 AS i, 9007199254740993::BIGINT AS big, 1.5::DOUBLE AS d, true AS t, false AS f, "
+            "1.50::DECIMAL(4,2) AS dec, DATE '2026-01-01' AS dt, 'x' AS s, NULL::INTEGER AS n"
+        ),
+    )
+
+    assert result.status.state.value == "SUCCEEDED"
+    assert result.result.data_array == [
+        ["42", "9007199254740993", "1.5", "true", "false", "1.50", "2026-01-01", "x", None]
+    ]
+    # The types travel in the manifest, not in the values.
+    assert all(column.type_text for column in result.manifest.schema.columns)
+
+
+@pytest.mark.crud
+def test_json_array_result_chunk_renders_strings(workspace_client):
+    """The `result/chunks/{n}` path must match the inline result (#113)."""
+    wh = workspace_client.warehouses.create(name="json_array_chunk_wh")
+    result = workspace_client.statement_execution.execute_statement(
+        warehouse_id=wh.id, statement="SELECT 7 AS n, true AS b"
+    )
+
+    chunk = workspace_client.statement_execution.get_statement_result_chunk_n(
+        statement_id=result.statement_id, chunk_index=0
+    )
+
+    assert chunk.data_array == [["7", "true"]]
