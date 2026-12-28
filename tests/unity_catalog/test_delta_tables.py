@@ -142,7 +142,7 @@ def test_create_table_using_delta_location_with_comment_registers_external(
         statement=f"SELECT id FROM {cat.name}.{schema.name}.{table_name} ORDER BY id",
     )
     assert rows.status.state.value == "SUCCEEDED"
-    assert rows.result.data_array == [[7], [8]]
+    assert rows.result.data_array == [["7"], ["8"]]
 
 
 @pytest.mark.workflow
@@ -178,7 +178,7 @@ def test_unsupported_replace_external_ddl_preserves_existing_table(
         statement=f"SELECT id FROM {cat.name}.{schema.name}.{table_name}",
     )
     assert rows.status.state.value == "SUCCEEDED"
-    assert rows.result.data_array == [[99]]
+    assert rows.result.data_array == [["99"]]
 
     table = workspace_client.tables.get(full_name=f"{cat.name}.{schema.name}.{table_name}")
     assert table.table_type.value == "MANAGED"
@@ -213,7 +213,7 @@ def test_external_delta_table_read_via_sql(delta_catalog_and_schema, workspace_c
     )
 
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[1, "Alice"], [2, "Bob"], [3, "Charlie"]]
+    assert result.result.data_array == [["1", "Alice"], ["2", "Bob"], ["3", "Charlie"]]
 
     # Exercise relation forms through the HTTP SQL API with actual Delta files.
     for statement, expected in (
@@ -253,7 +253,7 @@ def test_external_delta_table_read_via_sql(delta_catalog_and_schema, workspace_c
             warehouse_id=warehouse.id, statement=statement
         )
         assert response.status.state.value == "SUCCEEDED", (statement, response.status)
-        assert response.result.data_array == expected
+        assert response.result.data_array == [[str(value) for value in row] for row in expected]
 
     def execute(statement):
         response = workspace_client.statement_execution.execute_statement(
@@ -266,7 +266,7 @@ def test_external_delta_table_read_via_sql(delta_catalog_and_schema, workspace_c
     # relation in DELETE and MERGE (while JOIN USING names columns).
     execute(f"CREATE TEMP TABLE values AS FROM {table.full_name}")
     try:
-        assert execute("SELECT count(*) FROM values").result.data_array == [[3]]
+        assert execute("SELECT count(*) FROM values").result.data_array == [["3"]]
     finally:
         execute("DROP TABLE values")
 
@@ -274,7 +274,7 @@ def test_external_delta_table_read_via_sql(delta_catalog_and_schema, workspace_c
     execute(f"CREATE TEMP TABLE {target} AS SELECT 1 AS id")
     try:
         execute(f"DELETE FROM {target} USING {table.full_name} AS source WHERE {target}.id = source.id")
-        assert execute(f"SELECT count(*) FROM {target}").result.data_array == [[0]]
+        assert execute(f"SELECT count(*) FROM {target}").result.data_array == [["0"]]
         version = execute("SELECT version()").result.data_array[0][0]
         if tuple(map(int, version.lstrip("v").split(".")[:2])) >= (1, 4):
             execute(f"INSERT INTO {target} VALUES (1)")
@@ -282,7 +282,7 @@ def test_external_delta_table_read_via_sql(delta_catalog_and_schema, workspace_c
                 f"MERGE INTO {target} USING {table.full_name} AS source ON {target}.id = source.id "
                 "WHEN MATCHED THEN UPDATE SET id = source.id + 10"
             )
-            assert execute(f"SELECT id FROM {target}").result.data_array == [[11]]
+            assert execute(f"SELECT id FROM {target}").result.data_array == [["11"]]
     finally:
         execute(f"DROP TABLE {target}")
 
@@ -311,12 +311,12 @@ def test_external_delta_table_reflects_overwrites(delta_catalog_and_schema, work
     statement = f"SELECT * FROM {cat.name}.{schema.name}.{table_name}"
 
     first = workspace_client.statement_execution.execute_statement(warehouse_id=warehouse.id, statement=statement)
-    assert first.result.data_array == [[1]]
+    assert first.result.data_array == [["1"]]
 
     write_deltalake(storage_location, pd.DataFrame({"n": [1, 2, 3]}), mode="overwrite")
 
     second = workspace_client.statement_execution.execute_statement(warehouse_id=warehouse.id, statement=statement)
-    assert sorted(row[0] for row in second.result.data_array) == [1, 2, 3]
+    assert sorted(int(row[0]) for row in second.result.data_array) == [1, 2, 3]
 
     print("✓ Delta table overwrite is immediately visible through minilake SQL")
 
@@ -351,13 +351,13 @@ def test_insert_into_external_delta_table_writes_for_real(delta_catalog_and_sche
         statement=f"INSERT INTO {cat.name}.{schema.name}.{table_name} VALUES (3, 'Charlie')",
     )
     assert result.status.state.value == "SUCCEEDED"
-    assert result.result.data_array == [[1]]  # num_affected_rows
+    assert result.result.data_array == [["1"]]  # num_affected_rows
 
     select = workspace_client.statement_execution.execute_statement(
         warehouse_id=warehouse.id,
         statement=f"SELECT * FROM {cat.name}.{schema.name}.{table_name} ORDER BY id",
     )
-    assert select.result.data_array == [[1, "Alice"], [2, "Bob"], [3, "Charlie"]]
+    assert select.result.data_array == [["1", "Alice"], ["2", "Bob"], ["3", "Charlie"]]
 
     print(f"✓ Real INSERT via Spark landed in Delta table: {table_name}")
 
@@ -383,7 +383,7 @@ def test_insert_into_external_delta_table_with_explicit_columns(
         warehouse_id=warehouse.id,
         statement=f"SELECT * FROM {cat.name}.{schema.name}.{table_name} ORDER BY id",
     )
-    assert select.result.data_array == [[1, "Alice"], [2, "Bob"]]
+    assert select.result.data_array == [["1", "Alice"], ["2", "Bob"]]
 
     print(f"✓ Real INSERT with explicit column list worked: {table_name}")
 
@@ -469,7 +469,7 @@ def test_delete_from_external_delta_table(delta_catalog_and_schema, workspace_cl
         warehouse_id=warehouse.id,
         statement=f"SELECT * FROM {cat.name}.{schema.name}.{table_name} ORDER BY id",
     )
-    assert select.result.data_array == [[1, "Alice"], [3, "Charlie"]]
+    assert select.result.data_array == [["1", "Alice"], ["3", "Charlie"]]
 
     print(f"✓ Real DELETE via Spark removed the row: {table_name}")
 
@@ -495,6 +495,6 @@ def test_update_external_delta_table(delta_catalog_and_schema, workspace_client:
         warehouse_id=warehouse.id,
         statement=f"SELECT * FROM {cat.name}.{schema.name}.{table_name} ORDER BY id",
     )
-    assert select.result.data_array == [[1, "Alice"], [2, "Bobby"]]
+    assert select.result.data_array == [["1", "Alice"], ["2", "Bobby"]]
 
     print(f"✓ Real UPDATE via Spark modified the row: {table_name}")
