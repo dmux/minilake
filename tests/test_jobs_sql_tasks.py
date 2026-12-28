@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.jobs import SqlTask, SqlTaskAlert, SqlTaskQuery, Task
+from databricks.sdk.service.jobs import SqlTask, SqlTaskAlert, SqlTaskQuery, Task, TaskDependency
 from databricks.sdk.service.sql import (
     AlertCondition,
     AlertConditionOperand,
@@ -176,6 +176,68 @@ def test_sql_task_query_with_unknown_query_id_fails(workspace_client: WorkspaceC
     run = workspace_client.jobs.run_now(job_id=job.job_id).result(timeout=RUN_TIMEOUT)
     assert run.state.result_state.value == "FAILED"
     assert "not found" in (run.tasks[0].state.state_message or "").lower()
+
+
+@pytest.mark.error
+def test_failed_run_state_message_names_the_failed_task(workspace_client: WorkspaceClient):
+    """The run-level message carries the failing task and its error (#115).
+
+    `databricks bundle run` prints only the run state, so a fixed "One or more tasks
+    failed" hid the cause. Here the upstream task points at a warehouse that does not
+    exist, so the downstream task is skipped.
+    """
+    job = workspace_client.jobs.create(
+        name="sql-task-failure-message",
+        tasks=[
+            Task(task_key="raw", sql_task=SqlTask(warehouse_id="no-such-wh", query=SqlTaskQuery(query_id="q"))),
+            Task(
+                task_key="silver",
+                depends_on=[TaskDependency(task_key="raw")],
+                sql_task=SqlTask(warehouse_id="no-such-wh", query=SqlTaskQuery(query_id="q")),
+            ),
+        ],
+    )
+
+    run = workspace_client.jobs.run_now(job_id=job.job_id).result(timeout=RUN_TIMEOUT)
+
+    assert run.state.result_state.value == "FAILED"
+    message = run.state.state_message or ""
+    assert message.startswith("Task raw failed with message: ")
+    assert run.tasks[0].state.state_message in message
+    assert message.endswith("This caused all downstream tasks to get skipped.")
+
+
+@pytest.mark.error
+def test_failed_run_state_message_counts_parallel_failures(workspace_client: WorkspaceClient, warehouse: str):
+    job = workspace_client.jobs.create(
+        name="sql-task-parallel-failures",
+        tasks=[
+            Task(task_key="left", sql_task=SqlTask(warehouse_id=warehouse, query=SqlTaskQuery(query_id="nope"))),
+            Task(task_key="right", sql_task=SqlTask(warehouse_id=warehouse, query=SqlTaskQuery(query_id="nope"))),
+        ],
+    )
+
+    run = workspace_client.jobs.run_now(job_id=job.job_id).result(timeout=RUN_TIMEOUT)
+
+    message = run.state.state_message or ""
+    assert message.startswith("Task left failed with message: ")
+    assert "(1 other task also failed.)" in message
+    assert "downstream" not in message
+
+
+@pytest.mark.crud
+def test_successful_run_has_no_state_message(workspace_client: WorkspaceClient, warehouse: str, seeded_query: str):
+    job = workspace_client.jobs.create(
+        name="sql-task-success-message",
+        tasks=[
+            Task(task_key="count", sql_task=SqlTask(warehouse_id=warehouse, query=SqlTaskQuery(query_id=seeded_query)))
+        ],
+    )
+
+    run = workspace_client.jobs.run_now(job_id=job.job_id).result(timeout=RUN_TIMEOUT)
+
+    assert run.state.result_state.value == "SUCCESS"
+    assert not run.state.state_message
 
 
 # ------------------------------------------------------------------ sql_task.alert
