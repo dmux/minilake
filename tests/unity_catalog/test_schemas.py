@@ -96,7 +96,7 @@ def test_schema_delete_requires_force_for_sql_created_table(catalog_and_schema, 
             warehouse_id=warehouse.id,
             statement=f'SELECT id FROM "{cat.name}"."{schema.name}"."{table_name}"',
         )
-        assert result.result.data_array == [[42]]
+        assert result.result.data_array == [["42"]]
 
         workspace_client.schemas.delete(full_name=schema.full_name, force=True)
         with pytest.raises(DatabricksError):

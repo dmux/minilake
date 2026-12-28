@@ -127,7 +127,12 @@ def _record_failure(
 
 
 def _format_value(val: Any) -> Any:
-    """Format a DuckDB value for JSON serialization."""
+    """Format a DuckDB value into a JSON/Arrow-safe Python value.
+
+    Type-preserving for int/float/bool on purpose: alerts and SQL tasks consume these
+    rows internally and compare numbers. The JSON_ARRAY wire format stringifies them
+    separately, via `_stringify_json_array_rows`, only where that format is produced.
+    """
     if val is None:
         return None
     if isinstance(val, (str, int, float, bool)):
@@ -135,6 +140,24 @@ def _format_value(val: Any) -> Any:
     if isinstance(val, bytes):
         return val.decode("utf-8", errors="replace")
     return str(val)
+
+
+def _stringify_json_array_value(val: Any) -> Optional[str]:
+    """Render one cell the way Databricks' JSON_ARRAY format does: every non-null
+    value is a string (so BIGINT/DECIMAL survive JSON without precision loss), and
+    booleans are lowercase. Go clients such as the Databricks CLI decode
+    `data_array` as `[][]string` and fail on anything else (#113)."""
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, str):
+        return val
+    return str(val)
+
+
+def _stringify_json_array_rows(rows: List[List[Any]]) -> List[List[Optional[str]]]:
+    return [[_stringify_json_array_value(cell) for cell in row] for row in rows]
 
 
 def _scan_quoted_token(sql: str, start: int, quote: str, backslash_escapes: bool = False) -> tuple[int, bool]:
@@ -1293,7 +1316,7 @@ def _serialize_chunk(columns: List[str], rows: List[List[Any]], fmt: str) -> tup
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(columns)
-        writer.writerows(rows)
+        writer.writerows(_stringify_json_array_rows(rows))
         return buf.getvalue().encode("utf-8"), "text/csv"
 
     if fmt == "ARROW_STREAM":
@@ -1307,7 +1330,7 @@ def _serialize_chunk(columns: List[str], rows: List[List[Any]], fmt: str) -> tup
         return sink.getvalue().to_pybytes(), "application/vnd.apache.arrow.stream"
 
     # JSON_ARRAY
-    return json.dumps(rows).encode("utf-8"), "application/json"
+    return json.dumps(_stringify_json_array_rows(rows)).encode("utf-8"), "application/json"
 
 
 def _serialize_arrow_table(table: Any, offset: int, length: int) -> bytes:
@@ -1426,7 +1449,8 @@ def _build_result_data(
 
     return ResultData(
         columns=_column_infos(columns, column_types),
-        data_array=rows,
+        # Only reached for INLINE, which _INLINE_ONLY_FORMATS restricts to JSON_ARRAY.
+        data_array=_stringify_json_array_rows(rows),
         row_count=len(rows),
         truncated=False,
     )
@@ -1561,7 +1585,12 @@ async def get_statement(statement_id: str) -> GetStatementResponse:
         result_dict = stmt["result"]
         result = ResultData(
             columns=[ColumnInfo(**col) for col in result_dict.get("columns", [])],
-            data_array=result_dict.get("data_array"),
+            # Snapshots written before #113 stored native values; render them as strings too.
+            data_array=(
+                _stringify_json_array_rows(result_dict["data_array"])
+                if result_dict.get("data_array") is not None
+                else None
+            ),
             external_links=(
                 [ExternalLink(**link) for link in result_dict["external_links"]]
                 if result_dict.get("external_links")
@@ -1637,7 +1666,8 @@ async def get_result_chunk(statement_id: str, chunk_index: int, request: Request
 
     return ResultData(
         columns=_column_infos(columns, stmt.get("raw_column_types")),
-        data_array=chunk_rows,
+        # Only reached for INLINE, which _INLINE_ONLY_FORMATS restricts to JSON_ARRAY.
+        data_array=_stringify_json_array_rows(chunk_rows),
         row_count=len(chunk_rows),
     )
 

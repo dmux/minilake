@@ -115,7 +115,7 @@ after each item, run via
   "status": "SUCCEEDED",
   "result": {
     "columns": [{"name": "col1"}, {"name": "col2"}],
-    "data_array": [[1, "a"], [2, "b"]],
+    "data_array": [["1", "a"], ["2", "b"]],
     "row_count": 2,
     "truncated": false
   },
@@ -1491,7 +1491,7 @@ curl -X POST http://localhost:8000/api/2.0/sql/statements \
     "warehouse_id": "abc123",
     "statement": "SELECT * FROM mycat.myschema.mytable"
   }'
-# Response: {"status": "SUCCEEDED", "result": {"data_array": [[1, "Alice"]], ...}}
+# Response: {"status": "SUCCEEDED", "result": {"data_array": [["1", "Alice"]], ...}}
 ```
 
 ---
