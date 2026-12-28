@@ -1,6 +1,7 @@
 """Workspace endpoints tests — real file-backed notebook storage."""
 
 import base64
+import io
 
 import pytest
 from databricks.sdk import WorkspaceClient
@@ -169,3 +170,49 @@ def test_workspace_import_non_source_format_not_implemented(workspace_client: Wo
         )
 
     print("✓ Non-SOURCE import format returns 501")
+
+
+@pytest.mark.crud
+@pytest.mark.parametrize("fmt", [ImportFormat.AUTO, ImportFormat.SOURCE])
+def test_workspace_upload_and_download_round_trip(workspace_client: WorkspaceClient, fmt: ImportFormat):
+    """`workspace.upload()` sends multipart/form-data, not JSON; it must work too (#114)."""
+    path = f"/Shared/uploaded_{fmt.value.lower()}.py"
+
+    workspace_client.workspace.upload(path, io.BytesIO(SAMPLE_SCRIPT), format=fmt, overwrite=True)
+
+    with workspace_client.workspace.download(path) as downloaded:
+        assert downloaded.read() == SAMPLE_SCRIPT
+    assert workspace_client.workspace.get_status(path).path == path
+
+
+@pytest.mark.crud
+def test_workspace_upload_overwrite_replaces_content(workspace_client: WorkspaceClient):
+    path = "/Shared/uploaded_overwrite.py"
+    workspace_client.workspace.upload(path, io.BytesIO(b"print(1)\n"), format=ImportFormat.AUTO)
+
+    workspace_client.workspace.upload(path, io.BytesIO(b"print(2)\n"), format=ImportFormat.AUTO, overwrite=True)
+
+    with workspace_client.workspace.download(path) as downloaded:
+        assert downloaded.read() == b"print(2)\n"
+
+
+@pytest.mark.error
+def test_workspace_upload_without_overwrite_rejects_existing_path(workspace_client: WorkspaceClient):
+    path = "/Shared/uploaded_exists.py"
+    workspace_client.workspace.upload(path, io.BytesIO(SAMPLE_SCRIPT), format=ImportFormat.AUTO)
+
+    with pytest.raises(DatabricksError) as exc:
+        workspace_client.workspace.upload(path, io.BytesIO(b"other"), format=ImportFormat.AUTO)
+
+    assert exc.value.error_code == "RESOURCE_ALREADY_EXISTS"
+    with workspace_client.workspace.download(path) as downloaded:
+        assert downloaded.read() == SAMPLE_SCRIPT
+
+
+@pytest.mark.error
+def test_workspace_import_json_still_validates_body(workspace_client: WorkspaceClient):
+    """The JSON path keeps rejecting a body without `path` with INVALID_PARAMETER_VALUE."""
+    with pytest.raises(DatabricksError) as exc:
+        workspace_client.api_client.do("POST", "/api/2.0/workspace/import", body={"content": ""})
+
+    assert exc.value.error_code == "INVALID_PARAMETER_VALUE"
