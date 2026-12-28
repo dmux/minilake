@@ -120,7 +120,7 @@ def test_submit_honours_task_dependencies(workspace_client: WorkspaceClient, war
 
 
 @pytest.mark.error
-@pytest.mark.parametrize("graph", ["unknown_dependency", "cycle"])
+@pytest.mark.parametrize("graph", ["unknown_dependency", "cycle", "empty_task_key"])
 def test_submit_rejects_invalid_dependency_graph(
     workspace_client: WorkspaceClient, warehouse: str, query_id: str, graph: str
 ):
@@ -134,6 +134,9 @@ def test_submit_rejects_invalid_dependency_graph(
             )
         ]
         expected_message = "unknown task"
+    elif graph == "empty_task_key":
+        tasks = [_task("", warehouse, query_id)]
+        expected_message = "invalid task_key"
     else:
         tasks = [
             _task("first", warehouse, query_id, depends_on=[TaskDependency(task_key="second")]),
